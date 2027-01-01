@@ -158,32 +158,6 @@
 <div id="fallback" hidden>Не удалось запустить 3D: браузер не поддерживает WebGL. Откройте файл в свежем Chrome, Safari, Firefox или Edge.</div>
 
 <script>
-  // Скрипт Telegram грузим только внутри Telegram (по параметрам tgWebApp* в адресе),
-  // чтобы открытка не ждала внешний сайт в обычном браузере.
-  // Если он ещё не загрузился к моменту нажатия «Поделиться», загрузим его по требованию.
-  (function () {
-    var state = 0, waiters = [];
-    window.__loadTelegramSdk = function (cb) {
-      if (window.Telegram && window.Telegram.WebApp) { if (cb) cb(); return; }
-      if (cb) waiters.push(cb);
-      if (state !== 0) return;
-      state = 1;
-      var s = document.createElement("script");
-      s.src = "https://telegram.org/js/telegram-web-app.js";
-      s.async = true;
-      s.onload = function () {
-        state = 2;
-        if (window.__cardTelegramReady) window.__cardTelegramReady();
-        var list = waiters; waiters = [];
-        for (var i = 0; i < list.length; i++) { try { list[i](); } catch (e) {} }
-      };
-      s.onerror = function () { state = 3; waiters = []; };
-      document.head.appendChild(s);
-    };
-    if (/tgWebAppData|tgWebAppPlatform|tgWebAppStartParam/.test(location.hash + location.search)) window.__loadTelegramSdk();
-  })();
-</script>
-<script>
 /**
  * @license
  * Copyright 2010-2023 Three.js Authors
@@ -452,28 +426,51 @@
     var camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
     camera.position.set(0, 0, 10);
 
-    // ----- Telegram -----
-    var tg = null, isTelegram = false;
-    function getTg() {
-      try { return window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null; } catch (e) { return null; }
-    }
+    // ----- Telegram: встроенный мост к клиенту, без внешних скриптов -----
+    // Отправляем те же события, что и официальный telegram-web-app.js: так открытка
+    // работает, даже если сайт telegram.org недоступен из сети или загрузился медленно.
     function inTelegramByUrl() {
       return /tgWebAppData|tgWebAppPlatform|tgWebAppStartParam/.test(location.hash + location.search);
     }
-    function setupTelegram() {
-      tg = getTg();
-      if (!tg) return;
-      isTelegram = isTelegram || !!(tg.initData && tg.initData.length > 0) || inTelegramByUrl();
-      try { tg.ready(); tg.expand(); } catch (e) {}
-      try { if (tg.setHeaderColor) tg.setHeaderColor("#0b0a20"); } catch (e) {}
-      try { if (tg.setBackgroundColor) tg.setBackgroundColor("#0b0a20"); } catch (e) {}
+    var isTelegram = inTelegramByUrl();
+    function tgNotify(eventType, data) {
+      var payload = data === undefined ? "" : data;
+      try {
+        if (window.TelegramWebviewProxy && typeof window.TelegramWebviewProxy.postEvent === "function") {
+          window.TelegramWebviewProxy.postEvent(eventType, JSON.stringify(payload));
+          return true;
+        }
+      } catch (e) {}
+      try {
+        if (window.external && typeof window.external.notify === "function") {
+          window.external.notify(JSON.stringify({ eventType: eventType, eventData: payload }));
+          return true;
+        }
+      } catch (e) {}
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(JSON.stringify({ eventType: eventType, eventData: payload }), "*");
+          return true;
+        }
+      } catch (e) {}
+      return false;
     }
-    setupTelegram();
-    window.__cardTelegramReady = setupTelegram;
+    function tgOpenTelegramLink(url) {
+      try {
+        var a = document.createElement("a"); a.href = url;
+        if ((a.protocol !== "https:" && a.protocol !== "http:") || a.hostname !== "t.me") return false;
+        return tgNotify("web_app_open_tg_link", { path_full: a.pathname + a.search });
+      } catch (e) { return false; }
+    }
+    if (isTelegram) {
+      tgNotify("web_app_ready", "");
+      tgNotify("web_app_expand", "");
+      tgNotify("web_app_set_header_color", { color: "#0b0a20" });
+      tgNotify("web_app_set_background_color", { color: "#0b0a20" });
+    }
 
     function getStartParam() {
       var sp = "";
-      try { if (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) sp = tg.initDataUnsafe.start_param; } catch (e) {}
       if (!sp) {
         try {
           var q = new URLSearchParams(location.search);
@@ -701,20 +698,13 @@
       copyText(link).then(function (ok) {
         toast(ok ? "Ссылка скопирована. Отправьте её в чат получателю." : "Ссылка готова: скопируйте её из поля выше.");
       });
-      var t = getTg();
-      var inTelegram = isTelegram || !!(t && t.initData && t.initData.length > 0) || inTelegramByUrl();
-      if (!inTelegram) return;
+      if (!isTelegram) return;
       var shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Тебе открытка!");
-      function openShare() {
-        var t2 = getTg();
-        try {
-          if (t2 && typeof t2.openTelegramLink === "function") { t2.openTelegramLink(shareUrl); return true; }
-        } catch (e) {}
-        return false;
-      }
-      // окно «Отправить» в Telegram; если SDK ещё не загрузился, сначала догружаем его
-      if (!openShare() && typeof window.__loadTelegramSdk === "function") {
-        window.__loadTelegramSdk(function () { setupTelegram(); openShare(); });
+      // окно «Отправить» в Telegram: то же событие, что посылает официальный SDK
+      if (tgOpenTelegramLink(shareUrl)) {
+        toast("Открываю окно «Отправить». Ссылка уже скопирована.");
+      } else {
+        try { window.open(shareUrl, "_blank"); } catch (e) {}
       }
     });
 
