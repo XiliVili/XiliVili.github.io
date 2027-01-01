@@ -65,6 +65,7 @@
   .sheet-actions .btn { width: 100%; height: 46px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
   a.btn.ghost { box-sizing: border-box; }
   .sheet-foot { margin-top: 10px; }
+  .diag { margin-top: 6px; font-size: 11.5px; line-height: 1.45; color: rgba(243, 236, 255, .5); }
   .linkbtn {
     background: none; border: 0; padding: 6px 8px; cursor: pointer;
     color: rgba(255, 240, 214, .78); font: 13px/1.4 inherit; text-decoration: underline; text-underline-offset: 3px;
@@ -144,7 +145,7 @@
 </head>
 <body>
 <canvas id="scene" aria-label="Трёхмерная поздравительная открытка"></canvas>
-<div id="badge">3D-открытка · прототип</div>
+<div id="badge">3D-открытка · версия 3</div>
 <div id="hint">Потяните, чтобы покрутить · нажмите на открытку, чтобы открыть</div>
 
 <div id="shareSheet" hidden>
@@ -160,6 +161,7 @@
     </div>
     <div class="sheet-foot">
       <button id="previewBtn" class="linkbtn" type="button">Предпросмотр: как увидит получатель</button>
+      <div id="diag" class="diag" aria-live="polite"></div>
     </div>
   </div>
 </div>
@@ -661,7 +663,33 @@
     var copyBtn = document.getElementById("copyBtn");
     var previewBtn = document.getElementById("previewBtn");
     var openShareLink = document.getElementById("openShareLink");
+    var diagEl = document.getElementById("diag");
     var toastEl = document.getElementById("toast");
+
+    // Номер сборки. Виден в плашке слева сверху и в окне «Отправьте открытку».
+    // Если в Telegram плашка без номера, значит клиент показывает старую сохранённую страницу.
+    var APP_VERSION = "3";
+    var BADGE_DEFAULT = "3D-открытка · версия " + APP_VERSION;
+    badgeEl.textContent = BADGE_DEFAULT;
+
+    function platformName() {
+      var p = "";
+      try {
+        var h = new URLSearchParams(location.hash.slice(1));
+        var q = new URLSearchParams(location.search);
+        p = h.get("tgWebAppPlatform") || q.get("tgWebAppPlatform") || "";
+      } catch (e) {}
+      var names = {
+        desktop: "Telegram Desktop", macos: "Telegram для macOS", android: "Telegram для Android",
+        android_x: "Telegram X", ios: "Telegram для iPhone", web: "Telegram Web"
+      };
+      return names[p] || (isTelegram ? "Telegram" : "обычный браузер");
+    }
+
+    function setDiag(tail) {
+      diagEl.textContent = "Страница, версия " + APP_VERSION + " · " + platformName() + (tail ? " · " + tail : "");
+    }
+    setDiag("");
 
     nameEl.addEventListener("input", refreshPages);
     occasionEl.addEventListener("change", refreshPages);
@@ -752,9 +780,16 @@
       copyBtn.textContent = "Скопировать ссылку";
       shareSheet.hidden = false;
       hintEl.classList.add("small");
-      copyText(link).then(markCopied);
+      var sent = null;
+      copyText(link).then(function (ok) {
+        markCopied(ok);
+        var tail = ok ? "ссылка скопирована" : "скопируйте ссылку вручную из поля";
+        if (sent === true) tail += ", запрос окна «Отправить» отправлен";
+        else if (sent === false) tail += ", Telegram не принял запрос окна «Отправить»";
+        setDiag(tail);
+      });
       // в Telegram дополнительно просим клиент открыть штатное окно «Отправить»
-      if (isTelegram) tgOpenTelegramLink(shareUrl);
+      if (isTelegram) sent = tgOpenTelegramLink(shareUrl);
     });
 
     copyBtn.addEventListener("click", function () {
@@ -793,7 +828,8 @@
     function exitRecipient() {
       clearTimeout(autoOpenTimer);
       document.body.classList.remove("recipient");
-      badgeEl.textContent = "3D-открытка · прототип";
+      badgeEl.textContent = BADGE_DEFAULT;
+      setDiag("");
       angle = targetAngle = Math.PI;
       spinY = -0.3; tiltX = 0; spinVel = 0; lastDrag = time;
       setOpen(false);
