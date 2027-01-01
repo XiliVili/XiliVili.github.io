@@ -189,7 +189,7 @@
        (Bot Settings -> Configure Mini App; обычно "card" или "app").
      Для быстрой проверки можно добавить к адресу ?bot=имя_бота&app=короткое_имя
   ============================================================ */
-  var CONFIG = { botUsername: "", appShortName: "card", maxNameLength: 18 };
+  var CONFIG = { botUsername: "Nuff_bot", appShortName: "card", maxNameLength: 18 };
   try {
     var cfgQ = new URLSearchParams(location.search);
     if (cfgQ.get("bot")) CONFIG.botUsername = cfgQ.get("bot").replace(/^@/, "");
