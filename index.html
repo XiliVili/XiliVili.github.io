@@ -128,6 +128,38 @@
   }
   #fallback[hidden] { display: none; }
 
+  /* облегчённый режим для Telegram Desktop: карточка из обычных 2D-страниц на CSS-3D,
+     без WebGL и без размытия подложек, чтобы встроенный браузер Telegram не падал */
+  #liteStage {
+    position: fixed; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+    perspective: 1800px; perspective-origin: 50% 44%; overflow: hidden;
+    touch-action: none; cursor: grab;
+    background: radial-gradient(620px 480px at 50% 46%, rgba(88, 62, 160, .38) 0%, rgba(40, 30, 90, .12) 55%, rgba(10, 9, 24, 0) 100%);
+  }
+  #liteStage[hidden] { display: none; }
+  #liteBook {
+    position: relative; width: calc(var(--pw) * 2); height: var(--ph);
+    transform-style: preserve-3d; will-change: transform;
+  }
+  .lite-side {
+    position: absolute; top: 0; width: var(--pw); height: var(--ph);
+    transform-style: preserve-3d;
+  }
+  .lite-right { left: 50%; }
+  .lite-left { left: 0; transform-origin: right center; will-change: transform; }
+  .lite-face {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    border-radius: 8px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, .5);
+  }
+  .lite-back { transform: rotateY(180deg); }
+  #liteConfetti { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+  .lite-piece { position: absolute; left: 0; top: 0; border-radius: 2px; will-change: transform, opacity; }
+  body.lite #scene { display: none; }
+  body.lite #panel { background: rgba(22, 18, 48, .9); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  body.lite #badge { background: rgba(20, 16, 44, .72); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  body.lite #shareSheet { background: rgba(5, 4, 15, .8); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
   @media (max-width: 560px) {
     #badge { top: 10px; left: 10px; font-size: 12px; }
     #hint { top: 42px; font-size: 12px; }
@@ -145,7 +177,20 @@
 </head>
 <body>
 <canvas id="scene" aria-label="Трёхмерная поздравительная открытка"></canvas>
-<div id="badge">3D-открытка · версия 3</div>
+<div id="liteStage" hidden aria-hidden="true">
+  <div id="liteBook">
+    <div class="lite-side lite-right">
+      <canvas class="lite-face lite-front" id="liteInnerR" width="768" height="1024"></canvas>
+      <canvas class="lite-face lite-back" id="liteBack" width="768" height="1024"></canvas>
+    </div>
+    <div class="lite-side lite-left" id="liteLeft">
+      <canvas class="lite-face lite-front" id="liteInnerL" width="768" height="1024"></canvas>
+      <canvas class="lite-face lite-back" id="liteCover" width="768" height="1024"></canvas>
+    </div>
+  </div>
+</div>
+<div id="liteConfetti" aria-hidden="true"></div>
+<div id="badge">3D-открытка · версия 4</div>
 <div id="hint">Потяните, чтобы покрутить · нажмите на открытку, чтобы открыть</div>
 
 <div id="shareSheet" hidden>
@@ -441,6 +486,70 @@
     ctx.fillText("Сделано с любовью", W / 2, H / 2 + 30);
   }
 
+  /* ---------- общие сведения о Telegram и выбор режима ---------- */
+
+  var APP_VERSION = "4";
+  var BADGE_DEFAULT = "3D-открытка · версия " + APP_VERSION;
+
+  function inTelegramByUrl() {
+    return /tgWebAppData|tgWebAppPlatform|tgWebAppStartParam/.test(location.hash + location.search);
+  }
+  function getPlatformCode() {
+    try {
+      var h = new URLSearchParams(location.hash.slice(1));
+      var q = new URLSearchParams(location.search);
+      return h.get("tgWebAppPlatform") || q.get("tgWebAppPlatform") || "";
+    } catch (e) { return ""; }
+  }
+  function platformName(isTg, code) {
+    var names = {
+      tdesktop: "Telegram Desktop", desktop: "Telegram Desktop",
+      macos: "Telegram для macOS", android: "Telegram для Android",
+      android_x: "Telegram X", ios: "Telegram для iPhone",
+      web: "Telegram Web", weba: "Telegram Web", webk: "Telegram Web"
+    };
+    return names[code] || (isTg ? "Telegram" : "обычный браузер");
+  }
+  function tgNotify(eventType, data) {
+    var payload = data === undefined ? "" : data;
+    try {
+      if (window.TelegramWebviewProxy && typeof window.TelegramWebviewProxy.postEvent === "function") {
+        window.TelegramWebviewProxy.postEvent(eventType, JSON.stringify(payload));
+        return true;
+      }
+    } catch (e) {}
+    try {
+      if (window.external && typeof window.external.notify === "function") {
+        window.external.notify(JSON.stringify({ eventType: eventType, eventData: payload }));
+        return true;
+      }
+    } catch (e) {}
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(JSON.stringify({ eventType: eventType, eventData: payload }), "*");
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  function tgOpenTelegramLink(url) {
+    try {
+      var a = document.createElement("a"); a.href = url;
+      if ((a.protocol !== "https:" && a.protocol !== "http:") || a.hostname !== "t.me") return false;
+      return tgNotify("web_app_open_tg_link", { path_full: a.pathname + a.search });
+    } catch (e) { return false; }
+  }
+
+  var IS_TG = inTelegramByUrl();
+  var TG_PLATFORM = getPlatformCode();
+  // В Telegram Desktop (Windows, Linux, macOS) встроенный браузер на этом компьютере
+  // не выдерживает WebGL и падает. Для этих клиентов включаем облегчённый режим.
+  // ?lite=1 включает его принудительно, ?full=1 отключает (для проверки).
+  var FORCE_LITE = /[?&#]lite=1(?=[&#]|$)/.test(location.href);
+  var FORCE_FULL = /[?&#]full=1(?=[&#]|$)/.test(location.href);
+  var IS_DESKTOP_CLIENT = /^(tdesktop|desktop|macos)$/i.test(TG_PLATFORM);
+  var LITE_MODE = FORCE_FULL ? false : (FORCE_LITE || (IS_TG && IS_DESKTOP_CLIENT));
+
   /* ================= запуск 3D ================= */
 
   function init() {
@@ -668,26 +777,10 @@
 
     // Номер сборки. Виден в плашке слева сверху и в окне «Отправьте открытку».
     // Если в Telegram плашка без номера, значит клиент показывает старую сохранённую страницу.
-    var APP_VERSION = "3";
-    var BADGE_DEFAULT = "3D-открытка · версия " + APP_VERSION;
     badgeEl.textContent = BADGE_DEFAULT;
 
-    function platformName() {
-      var p = "";
-      try {
-        var h = new URLSearchParams(location.hash.slice(1));
-        var q = new URLSearchParams(location.search);
-        p = h.get("tgWebAppPlatform") || q.get("tgWebAppPlatform") || "";
-      } catch (e) {}
-      var names = {
-        desktop: "Telegram Desktop", macos: "Telegram для macOS", android: "Telegram для Android",
-        android_x: "Telegram X", ios: "Telegram для iPhone", web: "Telegram Web"
-      };
-      return names[p] || (isTelegram ? "Telegram" : "обычный браузер");
-    }
-
     function setDiag(tail) {
-      diagEl.textContent = "Страница, версия " + APP_VERSION + " · " + platformName() + (tail ? " · " + tail : "");
+      diagEl.textContent = "Страница, версия " + APP_VERSION + " · " + platformName(isTelegram, getPlatformCode()) + (tail ? " · " + tail : "");
     }
     setDiag("");
 
@@ -934,8 +1027,334 @@
     requestAnimationFrame(frame);
   }
 
-  try { init(); }
-  catch (err) {
+  /* ================= облегчённый режим для Telegram Desktop ================= */
+
+  function initLite() {
+    document.body.classList.add("lite");
+    var stage = document.getElementById("liteStage");
+    var book = document.getElementById("liteBook");
+    var leftPanel = document.getElementById("liteLeft");
+    var confettiBox = document.getElementById("liteConfetti");
+    var badgeEl = document.getElementById("badge");
+    var hintEl = document.getElementById("hint");
+    var nameEl = document.getElementById("name");
+    var occasionEl = document.getElementById("occasion");
+    var toggleBtn = document.getElementById("toggleBtn");
+    var shareBtn = document.getElementById("shareBtn");
+    var ownBtn = document.getElementById("ownBtn");
+    var shareSheet = document.getElementById("shareSheet");
+    var sheetClose = document.getElementById("sheetClose");
+    var sheetSub = document.getElementById("sheetSub");
+    var linkInput = document.getElementById("linkInput");
+    var copyBtn = document.getElementById("copyBtn");
+    var previewBtn = document.getElementById("previewBtn");
+    var openShareLink = document.getElementById("openShareLink");
+    var diagEl = document.getElementById("diag");
+    var toastEl = document.getElementById("toast");
+
+    var coverCtx = document.getElementById("liteCover").getContext("2d");
+    var innerLCtx = document.getElementById("liteInnerL").getContext("2d");
+    var innerRCtx = document.getElementById("liteInnerR").getContext("2d");
+    var backCtx = document.getElementById("liteBack").getContext("2d");
+
+    var isTg = IS_TG;
+    badgeEl.textContent = BADGE_DEFAULT;
+    stage.hidden = false;
+
+    if (isTg) {
+      tgNotify("web_app_ready", "");
+      tgNotify("web_app_expand", "");
+      tgNotify("web_app_set_header_color", { color: "#0b0a20" });
+      tgNotify("web_app_set_background_color", { color: "#0b0a20" });
+    }
+
+    function setDiag(tail) {
+      diagEl.textContent = "Страница, версия " + APP_VERSION + " · " + platformName(isTg, TG_PLATFORM) + " · облегчённый режим" + (tail ? " · " + tail : "");
+    }
+    setDiag("");
+
+    function drawAll() {
+      var tpl = TEMPLATES[occasionEl.value] || TEMPLATES.birthday;
+      var name = nameEl.value;
+      drawCover(coverCtx, tpl);
+      drawInnerLeft(innerLCtx, tpl);
+      drawInnerRight(innerRCtx, tpl, name);
+      drawBack(backCtx, tpl);
+    }
+    drawAll();
+    nameEl.addEventListener("input", drawAll);
+    occasionEl.addEventListener("change", drawAll);
+
+    // размер страницы: открытка должна помещаться по ширине и не упираться в нижнюю панель
+    var pageW = 300;
+    function resize() {
+      var vw = window.innerWidth, vh = window.innerHeight;
+      pageW = Math.floor(Math.min((vw - 36) / 2, (vh - 215) / 1.34, 470));
+      pageW = Math.max(120, pageW);
+      stage.style.setProperty("--pw", pageW + "px");
+      stage.style.setProperty("--ph", Math.round(pageW * 4 / 3) + "px");
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    // угол левой створки: 180 градусов — закрыто, 25 градусов — раскрыто (между створками около 155)
+    var OPEN_DEG = 25, CLOSED_DEG = 180;
+    var isOpen = false, rot = CLOSED_DEG, targetRot = CLOSED_DEG;
+    var spinY = -17, spinVel = 0, tiltX = 0, lastDrag = 0, time = 0;
+    var autoOpenTimer = 0, draft = { name: nameEl.value, occasion: occasionEl.value };
+    var toastTimer = 0, copiedTimer = 0;
+    var dragging = false, moved = 0, lastX = 0, lastY = 0, downTime = 0;
+
+    function setOpen(v) {
+      isOpen = v;
+      targetRot = v ? OPEN_DEG : CLOSED_DEG;
+      toggleBtn.textContent = v ? "Закрыть открытку" : "Открыть открытку";
+      if (v) {
+        burst(); spinY = -9; spinVel = 0; tiltX = 0; lastDrag = time;
+        hintEl.classList.add("small");
+      } else {
+        spinY = -17; spinVel = 0; tiltX = 0; lastDrag = time;
+      }
+    }
+    toggleBtn.addEventListener("click", function () { setOpen(!isOpen); });
+
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 2800);
+    }
+
+    function copyText(text) {
+      function fallback() {
+        try {
+          linkInput.focus(); linkInput.select(); linkInput.setSelectionRange(0, text.length);
+          return document.execCommand("copy");
+        } catch (e) { return false; }
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).then(function () { return true; }, fallback);
+        }
+      } catch (e) {}
+      return Promise.resolve(fallback());
+    }
+
+    function buildLink() {
+      var payloadObj = { v: 1, o: occasionEl.value, n: (nameEl.value || "").trim().slice(0, CONFIG.maxNameLength) };
+      var payload = b64urlEncode(JSON.stringify(payloadObj));
+      if (CONFIG.botUsername) {
+        return "https://t.me/" + CONFIG.botUsername + "/" + CONFIG.appShortName + "?startapp=" + payload;
+      }
+      var base = location.href.split("?")[0].split("#")[0];
+      return base + "?startapp=" + payload;
+    }
+
+    function markCopied(ok) {
+      clearTimeout(copiedTimer);
+      if (ok) {
+        copyBtn.textContent = "Скопировано ✓";
+        copiedTimer = setTimeout(function () { copyBtn.textContent = "Скопировать ссылку"; }, 1800);
+      } else {
+        copyBtn.textContent = "Выделите ссылку и скопируйте вручную";
+        copiedTimer = setTimeout(function () { copyBtn.textContent = "Скопировать ссылку"; }, 2600);
+      }
+    }
+
+    function closeShareSheet() { shareSheet.hidden = true; clearTimeout(copiedTimer); copyBtn.textContent = "Скопировать ссылку"; }
+    sheetClose.addEventListener("click", closeShareSheet);
+    shareSheet.addEventListener("click", function (e) { if (e.target === shareSheet) closeShareSheet(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !shareSheet.hidden) closeShareSheet(); });
+
+    shareBtn.addEventListener("click", function () {
+      var link = buildLink();
+      var shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Тебе открытка!");
+      linkInput.value = link;
+      openShareLink.href = shareUrl;
+      sheetSub.textContent = isTg
+        ? "Ссылка уже скопирована. Мы также пытаемся открыть окно «Отправить» в Telegram. Если оно не появилось, вставьте ссылку в чат с получателем вручную."
+        : "Ссылка уже скопирована. Вставьте её в чат получателю в любом мессенджере: он увидит открытку с именем и праздником.";
+      clearTimeout(copiedTimer);
+      copyBtn.textContent = "Скопировать ссылку";
+      shareSheet.hidden = false;
+      hintEl.classList.add("small");
+      var sent = null;
+      copyText(link).then(function (ok) {
+        markCopied(ok);
+        var tail = ok ? "ссылка скопирована" : "скопируйте ссылку вручную из поля";
+        if (sent === true) tail += ", запрос окна «Отправить» отправлен";
+        else if (sent === false) tail += ", Telegram не принял запрос окна «Отправить»";
+        setDiag(tail);
+      });
+      if (isTg) sent = tgOpenTelegramLink(shareUrl);
+    });
+
+    copyBtn.addEventListener("click", function () {
+      copyText(linkInput.value).then(markCopied);
+    });
+
+    openShareLink.addEventListener("click", function (e) {
+      if (isTg && tgOpenTelegramLink(openShareLink.href)) { e.preventDefault(); }
+    });
+
+    function enterRecipient(data, autoOpen) {
+      document.body.classList.add("recipient");
+      nameEl.value = data.name;
+      occasionEl.value = data.occasion;
+      drawAll();
+      badgeEl.textContent = "Открытка для вас";
+      closeShareSheet();
+      hintEl.classList.add("small");
+      clearTimeout(autoOpenTimer);
+      clearTimeout(toastTimer);
+      toastEl.classList.remove("show");
+      rot = targetRot = CLOSED_DEG;
+      spinY = -17; tiltX = 0; spinVel = 0; lastDrag = time;
+      setOpen(false);
+      if (autoOpen) {
+        autoOpenTimer = setTimeout(function () {
+          if (document.body.classList.contains("recipient") && !isOpen) setOpen(true);
+        }, 700);
+      }
+    }
+
+    function exitRecipient() {
+      clearTimeout(autoOpenTimer);
+      document.body.classList.remove("recipient");
+      badgeEl.textContent = BADGE_DEFAULT;
+      setDiag("");
+      rot = targetRot = CLOSED_DEG;
+      spinY = -17; tiltX = 0; spinVel = 0; lastDrag = time;
+      setOpen(false);
+      nameEl.value = draft.name;
+      occasionEl.value = draft.occasion;
+      drawAll();
+      closeShareSheet();
+      hintEl.classList.remove("small");
+      try { if (history.replaceState) history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+      try { nameEl.focus(); } catch (e) {}
+    }
+    ownBtn.addEventListener("click", exitRecipient);
+
+    previewBtn.addEventListener("click", function () {
+      draft.name = nameEl.value;
+      draft.occasion = occasionEl.value;
+      enterRecipient({ name: (nameEl.value || "").trim().slice(0, CONFIG.maxNameLength), occasion: occasionEl.value }, true);
+      toast("Так открытку увидит получатель");
+    });
+
+    // ----- вращение пальцем / мышью -----
+    stage.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY; downTime = time;
+      spinVel = 0; lastDrag = time;
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      stage.style.cursor = "grabbing";
+    });
+    stage.addEventListener("pointermove", function (e) {
+      if (!dragging) return;
+      var dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      spinY += dx * 0.43;
+      tiltX = Math.max(-40, Math.min(40, tiltX + dy * 0.26));
+      spinVel = dx * 12.6;
+      lastDrag = time;
+    });
+    function endDrag() {
+      if (!dragging) return;
+      dragging = false; lastDrag = time; stage.style.cursor = "grab";
+      if (moved < 8 && time - downTime < 0.6) setOpen(!isOpen);
+    }
+    stage.addEventListener("pointerup", endDrag);
+    stage.addEventListener("pointercancel", endDrag);
+
+    // ----- конфетти из обычных лёгких элементов -----
+    var pieces = [];
+    function burst() {
+      var colors = ["#ffd36e", "#ff7aa8", "#7fe3ff", "#b99cff", "#fff4cf", "#8ef0b0", "#ff9f6e"];
+      var vw = window.innerWidth, vh = window.innerHeight, i;
+      for (i = 0; i < 44; i++) {
+        var el = document.createElement("i");
+        el.className = "lite-piece";
+        var w = 6 + Math.random() * 7, h = 8 + Math.random() * 10;
+        el.style.width = w + "px"; el.style.height = h + "px";
+        el.style.background = colors[i % colors.length];
+        if (i % 3 === 0) el.style.borderRadius = "50%";
+        confettiBox.appendChild(el);
+        var ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.1;
+        var sp = 240 + Math.random() * 520;
+        pieces.push({
+          el: el, x: vw / 2 + (Math.random() - 0.5) * 120, y: vh * 0.42,
+          vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 120,
+          rot: Math.random() * 360, vr: (Math.random() - 0.5) * 900,
+          t: 0, ttl: 1.9 + Math.random() * 1.2
+        });
+      }
+    }
+    function updateConfetti(dt) {
+      for (var i = pieces.length - 1; i >= 0; i--) {
+        var p = pieces[i];
+        p.t += dt;
+        if (p.t >= p.ttl) { if (p.el.parentNode) p.el.parentNode.removeChild(p.el); pieces.splice(i, 1); continue; }
+        p.vy += 620 * dt; p.vx *= Math.exp(-dt * 0.8);
+        p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+        var fade = Math.min(1, (p.ttl - p.t) / 0.45);
+        p.el.style.transform = "translate3d(" + p.x.toFixed(1) + "px," + p.y.toFixed(1) + "px,0) rotate(" + p.rot.toFixed(1) + "deg)";
+        p.el.style.opacity = fade.toFixed(2);
+      }
+    }
+
+    // ----- старт: если в ссылке есть поздравление, открываем его как получатель -----
+    var incoming = decodePayload((function () {
+      var sp = "";
+      try {
+        var q = new URLSearchParams(location.search);
+        sp = q.get("tgWebAppStartParam") || q.get("startapp") || "";
+      } catch (e) {}
+      if (!sp && location.hash) {
+        try {
+          var h = new URLSearchParams(location.hash.slice(1));
+          sp = h.get("tgWebAppStartParam") || "";
+          if (!sp && h.get("tgWebAppData")) {
+            var inner = new URLSearchParams(h.get("tgWebAppData"));
+            sp = inner.get("start_param") || "";
+          }
+        } catch (e) {}
+      }
+      return sp;
+    })());
+    if (incoming) enterRecipient(incoming, true);
+
+    window.greetingCard = { open: function () { setOpen(true); }, close: function () { setOpen(false); }, burst: burst };
+
+    // ----- анимация: только поворот створки, покачивание и конфетти -----
+    var last = performance.now();
+    function frame(now) {
+      requestAnimationFrame(frame);
+      var dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+
+      rot += (targetRot - rot) * Math.min(1, dt * 4.2);
+      if (Math.abs(targetRot - rot) < 0.01) rot = targetRot;
+
+      if (!dragging) { spinY += spinVel * dt; spinVel *= Math.exp(-dt * 2.4); }
+      var idle = time - lastDrag;
+      var sway = Math.sin(time * 0.55) * 5.2 * Math.min(1, Math.max(0, (idle - 1.2) / 2));
+
+      var closed = Math.max(0, Math.min(1, (rot - OPEN_DEG) / (CLOSED_DEG - OPEN_DEG)));
+      var shift = -(pageW / 2) * closed;
+      book.style.transform = "translateX(" + shift.toFixed(2) + "px) rotateY(" + (spinY + sway).toFixed(2) + "deg) rotateX(" + tiltX.toFixed(2) + "deg)";
+      leftPanel.style.transform = "rotateY(" + rot.toFixed(2) + "deg) translateZ(-1.5px)";
+
+      updateConfetti(dt);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  try {
+    if (LITE_MODE) initLite();
+    else init();
+  } catch (err) {
     document.getElementById("fallback").hidden = false;
     if (window.console && console.error) console.error(err);
   }
