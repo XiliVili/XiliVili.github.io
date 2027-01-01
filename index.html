@@ -31,29 +31,45 @@
   }
   #hint.small { opacity: 0; }
 
-  /* строка с готовой ссылкой */
-  #linkBox {
-    position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 5;
-    display: flex; gap: 8px; align-items: center; width: min(720px, calc(100vw - 24px));
-    padding: 8px; border-radius: 14px;
-    background: rgba(22, 18, 48, .84); border: 1px solid rgba(246, 207, 120, .3);
-    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    box-shadow: 0 14px 40px rgba(0, 0, 0, .35);
+  /* панель «Отправьте открытку» поверх открытки */
+  #shareSheet {
+    position: fixed; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center;
+    padding: 16px; overflow: auto;
+    background: rgba(5, 4, 15, .62); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
   }
-  #linkBox[hidden] { display: none; }
+  #shareSheet[hidden] { display: none; }
+  .sheet-card {
+    position: relative; width: min(470px, 100%); margin: auto; padding: 24px 22px 16px;
+    text-align: center; border-radius: 22px;
+    background: linear-gradient(180deg, #261e56 0%, #151130 100%);
+    border: 1px solid rgba(246, 207, 120, .38);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+  }
+  .sheet-x {
+    position: absolute; top: 8px; right: 10px; width: 36px; height: 36px; border: 0; border-radius: 50%;
+    background: transparent; color: rgba(255, 255, 255, .6); font-size: 17px; line-height: 1; cursor: pointer;
+  }
+  .sheet-x:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .sheet-icon { font-size: 40px; line-height: 1; margin-bottom: 6px; }
+  .sheet-card h2 {
+    margin: 0 0 8px; font-family: Georgia, 'Times New Roman', serif; font-size: 27px; font-weight: 700; color: #ffe9b8;
+  }
+  .sheet-sub { margin: 0 0 14px; font-size: 14.5px; line-height: 1.5; color: rgba(243, 236, 255, .8); }
   #linkInput {
-    flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 12px; border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .08);
-    color: #fff; font: 13px/1.2 ui-monospace, Consolas, monospace; outline: none; user-select: text;
+    width: 100%; height: 44px; padding: 0 12px; border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08);
+    color: #fff; font: 13px/1.2 ui-monospace, Consolas, monospace; outline: none; user-select: all; text-align: center;
   }
-  .mini {
-    flex: 0 0 auto; height: 38px; padding: 0 12px; border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, .2); background: rgba(255, 255, 255, .08);
-    color: #f3ecff; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    cursor: pointer; white-space: nowrap;
+  #linkInput:focus { border-color: rgba(246, 207, 120, .75); }
+  .sheet-actions { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
+  .sheet-actions .btn { width: 100%; height: 46px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  a.btn.ghost { box-sizing: border-box; }
+  .sheet-foot { margin-top: 10px; }
+  .linkbtn {
+    background: none; border: 0; padding: 6px 8px; cursor: pointer;
+    color: rgba(255, 240, 214, .78); font: 13px/1.4 inherit; text-decoration: underline; text-underline-offset: 3px;
   }
-  .mini.gold { border: 0; color: #2a1d46; background: linear-gradient(180deg, #ffe6a3, #f3c766 55%, #d9a445); font-weight: 700; }
-  .mini:hover { filter: brightness(1.08); }
+  .linkbtn:hover { color: #ffe9b8; }
 
   /* всплывающая подсказка-статус */
   #toast {
@@ -114,9 +130,9 @@
   @media (max-width: 560px) {
     #badge { top: 10px; left: 10px; font-size: 12px; }
     #hint { top: 42px; font-size: 12px; }
-    #linkBox { top: 72px; flex-wrap: wrap; padding: 7px; gap: 6px; }
-    #linkInput { flex: 1 1 100%; }
-    .mini { flex: 1 1 0; height: 36px; }
+    #shareSheet { padding: 12px; align-items: flex-start; }
+    .sheet-card { margin: auto; padding: 22px 16px 14px; }
+    .sheet-card h2 { font-size: 24px; }
     #panel { width: calc(100vw - 20px); left: 10px; transform: none; gap: 8px; padding: 10px; bottom: 10px; }
     .field { flex: 1 1 130px; }
     .field input, .field select { width: 100%; height: 42px; }
@@ -131,10 +147,21 @@
 <div id="badge">3D-открытка · прототип</div>
 <div id="hint">Потяните, чтобы покрутить · нажмите на открытку, чтобы открыть</div>
 
-<div id="linkBox" hidden>
-  <input id="linkInput" type="text" readonly aria-label="Ссылка на открытку" spellcheck="false">
-  <button id="copyBtn" type="button" class="mini gold">Копировать</button>
-  <button id="previewBtn" type="button" class="mini">Предпросмотр</button>
+<div id="shareSheet" hidden>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <button id="sheetClose" class="sheet-x" type="button" aria-label="Закрыть">✕</button>
+    <div class="sheet-icon">💌</div>
+    <h2 id="sheetTitle">Отправьте открытку</h2>
+    <p id="sheetSub" class="sheet-sub">Скопируйте ссылку и отправьте её в любом мессенджере. Получатель увидит открытку с именем и праздником.</p>
+    <input id="linkInput" type="text" readonly aria-label="Ссылка на открытку" spellcheck="false">
+    <div class="sheet-actions">
+      <button id="copyBtn" class="btn primary" type="button">Скопировать ссылку</button>
+      <a id="openShareLink" class="btn ghost" href="#" target="_blank" rel="noopener">Открыть окно отправки в Telegram</a>
+    </div>
+    <div class="sheet-foot">
+      <button id="previewBtn" class="linkbtn" type="button">Предпросмотр: как увидит получатель</button>
+    </div>
+  </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -627,22 +654,28 @@
     var ownBtn = document.getElementById("ownBtn");
     var hintEl = document.getElementById("hint");
     var badgeEl = document.getElementById("badge");
-    var linkBox = document.getElementById("linkBox");
+    var shareSheet = document.getElementById("shareSheet");
+    var sheetClose = document.getElementById("sheetClose");
+    var sheetSub = document.getElementById("sheetSub");
     var linkInput = document.getElementById("linkInput");
     var copyBtn = document.getElementById("copyBtn");
     var previewBtn = document.getElementById("previewBtn");
+    var openShareLink = document.getElementById("openShareLink");
     var toastEl = document.getElementById("toast");
 
     nameEl.addEventListener("input", refreshPages);
     occasionEl.addEventListener("change", refreshPages);
 
+    // Раскрытая открытка: между обложками около 155 градусов, то есть левая створка
+    // отклонена от плоскости на 25 градусов. Полностью в ноль (180 градусов) не раскрываем.
+    var OPEN_ANGLE = 25 * Math.PI / 180;
     var isOpen = false, angle = Math.PI, targetAngle = Math.PI;
     var spinY = -0.3, spinVel = 0, tiltX = 0, lastDrag = 0, time = 0;
     var autoOpenTimer = 0, draft = { name: nameEl.value, occasion: occasionEl.value };
 
     function setOpen(v) {
       isOpen = v;
-      targetAngle = v ? 0 : Math.PI;
+      targetAngle = v ? OPEN_ANGLE : Math.PI;
       toggleBtn.textContent = v ? "Закрыть открытку" : "Открыть открытку";
       if (v) {
         burst(); spinY = -0.16; spinVel = 0; tiltX = 0; lastDrag = time;
@@ -690,28 +723,47 @@
       return base + "?startapp=" + payload;
     }
 
+    var copiedTimer = 0;
+    function markCopied(ok) {
+      clearTimeout(copiedTimer);
+      if (ok) {
+        copyBtn.textContent = "Скопировано ✓";
+        copiedTimer = setTimeout(function () { copyBtn.textContent = "Скопировать ссылку"; }, 1800);
+      } else {
+        copyBtn.textContent = "Выделите ссылку и скопируйте вручную";
+        copiedTimer = setTimeout(function () { copyBtn.textContent = "Скопировать ссылку"; }, 2600);
+      }
+    }
+
+    function closeShareSheet() { shareSheet.hidden = true; clearTimeout(copiedTimer); copyBtn.textContent = "Скопировать ссылку"; }
+    sheetClose.addEventListener("click", closeShareSheet);
+    shareSheet.addEventListener("click", function (e) { if (e.target === shareSheet) closeShareSheet(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !shareSheet.hidden) closeShareSheet(); });
+
     shareBtn.addEventListener("click", function () {
       var link = buildLink();
-      linkInput.value = link;
-      linkBox.hidden = false;
-      hintEl.classList.add("small");
-      copyText(link).then(function (ok) {
-        toast(ok ? "Ссылка скопирована. Отправьте её в чат получателю." : "Ссылка готова: скопируйте её из поля выше.");
-      });
-      if (!isTelegram) return;
       var shareUrl = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent("Тебе открытка!");
-      // окно «Отправить» в Telegram: то же событие, что посылает официальный SDK
-      if (tgOpenTelegramLink(shareUrl)) {
-        toast("Открываю окно «Отправить». Ссылка уже скопирована.");
-      } else {
-        try { window.open(shareUrl, "_blank"); } catch (e) {}
-      }
+      linkInput.value = link;
+      openShareLink.href = shareUrl;
+      sheetSub.textContent = isTelegram
+        ? "Ссылка уже скопирована. Мы также пытаемся открыть окно «Отправить» в Telegram. Если оно не появилось, вставьте ссылку в чат с получателем вручную."
+        : "Ссылка уже скопирована. Вставьте её в чат получателю в любом мессенджере: он увидит открытку с именем и праздником.";
+      clearTimeout(copiedTimer);
+      copyBtn.textContent = "Скопировать ссылку";
+      shareSheet.hidden = false;
+      hintEl.classList.add("small");
+      copyText(link).then(markCopied);
+      // в Telegram дополнительно просим клиент открыть штатное окно «Отправить»
+      if (isTelegram) tgOpenTelegramLink(shareUrl);
     });
 
     copyBtn.addEventListener("click", function () {
-      copyText(linkInput.value).then(function (ok) {
-        toast(ok ? "Скопировано" : "Не удалось скопировать. Выделите ссылку и скопируйте вручную.");
-      });
+      copyText(linkInput.value).then(markCopied);
+    });
+
+    // настоящая ссылка: если мост Telegram не сработал, Safari/Chrome сам обработает её как t.me-ссылку
+    openShareLink.addEventListener("click", function (e) {
+      if (isTelegram && tgOpenTelegramLink(openShareLink.href)) { e.preventDefault(); }
     });
 
     /* ---------- режимы: отправитель и получатель ---------- */
@@ -722,7 +774,7 @@
       occasionEl.value = data.occasion;
       refreshPages();
       badgeEl.textContent = "Открытка для вас";
-      linkBox.hidden = true;
+      closeShareSheet();
       hintEl.classList.add("small");
       clearTimeout(autoOpenTimer);
       clearTimeout(toastTimer);
@@ -748,7 +800,7 @@
       nameEl.value = draft.name;
       occasionEl.value = draft.occasion;
       refreshPages();
-      linkBox.hidden = true;
+      closeShareSheet();
       hintEl.classList.remove("small");
       // убираем startapp из адреса, чтобы обновление страницы не вернуло режим получателя
       try { if (history.replaceState) history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
@@ -801,7 +853,7 @@
       renderer.setSize(w, h, false);
       camera.aspect = w / h; camera.updateProjectionMatrix();
       closedDist = fitDist(2.35, 2.6, camera.aspect);
-      openDist = fitDist(3.28, 2.75, camera.aspect);
+      openDist = fitDist(3.12, 2.7, camera.aspect);
     }
     window.addEventListener("resize", resize);
     resize();
@@ -834,7 +886,7 @@
       cardGroup.rotation.x = tiltX;
 
       // камера подъезжает ближе, когда открытка закрыта
-      var openP = 1 - angle / Math.PI;
+      var openP = Math.max(0, Math.min(1, (Math.PI - angle) / (Math.PI - OPEN_ANGLE)));
       camera.position.z = closedDist + (openDist - closedDist) * (1 - Math.pow(1 - openP, 2));
 
       sparkles.rotation.y += dt * 0.03;
